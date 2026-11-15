@@ -566,6 +566,6 @@ app.delete("/timetable/:id", async (req, res) => {
 // Start server
 const PORT = Number(process.env.PORT || 3000);
 
-app.listen(PORT, () => {
-  console.log(`Study Time API running at http://localhost:${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Study Time API running on port ${PORT}`);
 });

@@ -15,7 +15,11 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   ssl: {
-    ca: fs.readFileSync(path.resolve(process.cwd(), caPath))
+    ca: fs.readFileSync(
+      path.isAbsolute(caPath)
+        ? caPath
+        : path.resolve(process.cwd(), caPath)
+    )
   },
   waitForConnections: true,
   connectionLimit: 10,
