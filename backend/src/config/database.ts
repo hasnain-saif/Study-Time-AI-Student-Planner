@@ -8,6 +8,14 @@ dotenv.config();
 
 const caPath = process.env.DB_SSL_CA_PATH || "certs/ca.pem";
 
+const caCertificate = process.env.DB_SSL_CA_BASE64
+  ? Buffer.from(process.env.DB_SSL_CA_BASE64, "base64").toString("utf8")
+  : fs.readFileSync(
+      path.isAbsolute(caPath)
+        ? caPath
+        : path.resolve(process.cwd(), caPath)
+    );
+
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT || 3306),
@@ -15,11 +23,7 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   ssl: {
-    ca: fs.readFileSync(
-      path.isAbsolute(caPath)
-        ? caPath
-        : path.resolve(process.cwd(), caPath)
-    )
+    ca: caCertificate
   },
   waitForConnections: true,
   connectionLimit: 10,
