@@ -4,7 +4,21 @@ import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import pool from "./config/database";
 
+
 dotenv.config();
+let genAI: any = null;
+
+async function getGeminiAI() {
+  if (!genAI) {
+    const { GoogleGenAI } = await import("@google/genai");
+
+    genAI = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+    });
+  }
+
+  return genAI;
+}
 
 const app = express();
 
@@ -824,6 +838,186 @@ app.put("/ai-study-plan/:studentId", async (req, res) => {
 
     res.status(500).json({
       message: "Failed to save AI study plan"
+    });
+  }
+});
+// GENERATE AI STUDY PLAN API
+app.post("/ai-study-plan/generate/:studentId", async (req, res) => {
+  try {
+    const studentId = Number(req.params.studentId);
+
+    const selectedSubjects = req.body.selectedSubjects;
+    const dailyMinutes = Number(req.body.dailyMinutes);
+
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      return res.status(400).json({
+        message: "Invalid student ID"
+      });
+    }
+
+    if (
+      !Array.isArray(selectedSubjects) ||
+      selectedSubjects.length === 0 ||
+      !Number.isInteger(dailyMinutes) ||
+      dailyMinutes < 1 ||
+      dailyMinutes > 1440
+    ) {
+      return res.status(400).json({
+        message: "Valid subjects and daily study minutes are required"
+      });
+    }
+console.log("Gemini key available inside API route:", Boolean(process.env.GEMINI_API_KEY));
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(500).json({
+        message: "Gemini API key is not configured"
+      });
+    }
+
+    const [studentRows]: any = await pool.execute(
+      "SELECT id FROM students WHERE id = ?",
+      [studentId]
+    );
+
+    if (studentRows.length === 0) {
+      return res.status(404).json({
+        message: "Student not found"
+      });
+    }
+
+    const [tasks]: any = await pool.execute(
+      `SELECT t.id, t.title, t.description, t.due_date,
+              t.duration_minutes, t.priority, t.status,
+              s.subject_name
+       FROM study_tasks t
+       LEFT JOIN subjects s ON s.id = t.subject_id
+       WHERE t.student_id = ?
+       ORDER BY t.due_date ASC`,
+      [studentId]
+    );
+
+    const [timetable]: any = await pool.execute(
+      `SELECT title, day_of_week, start_time,
+              end_time, location
+       FROM timetable
+       WHERE student_id = ?
+       ORDER BY day_of_week, start_time`,
+      [studentId]
+    );
+
+    const ai = await getGeminiAI();
+
+    const prompt = `
+You are an intelligent student study planner.
+
+Create a realistic personalized study plan using the student's actual data.
+
+Selected subjects:
+${JSON.stringify(selectedSubjects)}
+
+Daily available study time in minutes:
+${dailyMinutes}
+
+Student tasks:
+${JSON.stringify(tasks)}
+
+Student class timetable:
+${JSON.stringify(timetable)}
+
+Instructions:
+1. Prioritize pending tasks with closer due dates.
+2. Consider task priority and duration.
+3. Do not schedule study during class timings.
+4. Divide daily study time realistically.
+5. Include breaks.
+6. Do not invent assignments or subjects.
+7. Return JSON only, using this structure:
+
+{
+  "plan": [
+    {
+      "subject": "Subject name",
+      "task": "Study activity",
+      "duration": 30,
+      "day": "Monday",
+      "priority": "High"
+    }
+  ],
+  "advice": "Short personalized study advice"
+}
+
+Ensure total daily study time does not exceed the student's available minutes.
+`;
+let result: any = null;
+
+for (let attempt = 0; attempt < 3; attempt++) {
+  try {
+    result = await ai.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json"
+      }
+    });
+
+    break;
+  } catch (error: any) {
+    if (
+      error?.status !== 503 &&
+      error?.status !== 429
+    ) {
+      throw error;
+    }
+
+    if (attempt === 2) {
+      throw error;
+    }
+
+    const delay = 2000 * Math.pow(2, attempt);
+
+    console.log(`Gemini retrying in ${delay / 1000} seconds...`);
+
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
+    const generatedText = result.text;
+
+    if (!generatedText) {
+      throw new Error("Gemini returned an empty response");
+    }
+
+    const generatedPlan = JSON.parse(generatedText);
+
+    await pool.execute(
+      `INSERT INTO ai_study_plans
+       (student_id, selected_subjects, daily_minutes,
+        plan_json, completed_items)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         selected_subjects = VALUES(selected_subjects),
+         daily_minutes = VALUES(daily_minutes),
+         plan_json = VALUES(plan_json),
+         completed_items = VALUES(completed_items),
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        studentId,
+        JSON.stringify(selectedSubjects),
+        dailyMinutes,
+        JSON.stringify(generatedPlan),
+        JSON.stringify([])
+      ]
+    );
+
+    res.json({
+      message: "AI study plan generated successfully",
+      studyPlan: generatedPlan
+    });
+
+  } catch (error) {
+    console.error("Generate AI study plan error:", error);
+
+    res.status(500).json({
+      message: "Failed to generate AI study plan"
     });
   }
 });
