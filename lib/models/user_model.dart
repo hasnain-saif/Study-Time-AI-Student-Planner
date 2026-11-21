@@ -6,34 +6,30 @@ class UserModel {
   final String semester;
   final String email;
 
-  UserModel({
+  const UserModel({
     required this.id,
     required this.name,
-    required this.fatherName,
-    required this.sapId,
-    required this.semester,
+    this.fatherName = '',
+    this.sapId = '',
+    this.semester = '',
     required this.email,
   });
 
-  factory UserModel.fromJson(Map<String, dynamic> json) {
-    return UserModel(
-      id: json['_id'] ?? "",
-      name: json['name'] ?? "",
-      fatherName: json['fatherName'] ?? "",
-      sapId: json['sapId'] ?? "",
-      semester: json['semester'] ?? "",
-      email: json['email'] ?? "",
-    );
-  }
+  factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
+    id: (json['id'] ?? json['_id'] ?? '').toString(),
+    name: (json['full_name'] ?? json['name'] ?? '').toString(),
+    fatherName: (json['fatherName'] ?? json['father_name'] ?? '').toString(),
+    sapId: (json['sapId'] ?? json['sap_id'] ?? '').toString(),
+    semester: (json['semester'] ?? '').toString(),
+    email: (json['email'] ?? '').toString(),
+  );
 
-  Map<String, dynamic> toJson() {
-    return {
-      '_id': id,
-      'name': name,
-      'fatherName': fatherName,
-      'sapId': sapId,
-      'semester': semester,
-      'email': email,
-    };
-  }
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'full_name': name,
+    'fatherName': fatherName,
+    'sapId': sapId,
+    'semester': semester,
+    'email': email,
+  };
 }

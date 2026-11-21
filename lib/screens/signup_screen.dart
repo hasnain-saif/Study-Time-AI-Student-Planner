@@ -1,98 +1,76 @@
 import 'package:flutter/material.dart';
-import 'package:fluttertoast/fluttertoast.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
-import '../models/user_model.dart';
 import 'home_screen.dart';
 
 class SignupScreen extends StatefulWidget {
+  const SignupScreen({super.key});
   @override
   State<SignupScreen> createState() => _SignupScreenState();
 }
 
 class _SignupScreenState extends State<SignupScreen> {
-  final TextEditingController nameCtrl = TextEditingController();
-  final TextEditingController fatherCtrl = TextEditingController();
-  final TextEditingController sapCtrl = TextEditingController();
-  final TextEditingController semCtrl = TextEditingController();
-  final TextEditingController emailCtrl = TextEditingController();
-  final TextEditingController passCtrl = TextEditingController();
+  final nameCtrl = TextEditingController();
+  final fatherCtrl = TextEditingController();
+  final sapCtrl = TextEditingController();
+  final semCtrl = TextEditingController();
+  final emailCtrl = TextEditingController();
+  final passCtrl = TextEditingController();
   bool loading = false;
 
-  void _signup() async {
+  Future<void> signup() async {
     final name = nameCtrl.text.trim();
     final father = fatherCtrl.text.trim();
     final sap = sapCtrl.text.trim();
-    final sem = semCtrl.text.trim();
+    final semester = semCtrl.text.trim();
     final email = emailCtrl.text.trim();
-    final password = passCtrl.text.trim();
-
+    final password = passCtrl.text;
     if (name.isEmpty || email.isEmpty || password.isEmpty) {
-      Fluttertoast.showToast(msg: "Please fill name, email and password");
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name, email and password are required')));
       return;
     }
-
+    if (password.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password must be at least 6 characters')));
+      return;
+    }
     setState(() => loading = true);
-    final UserModel? user = await ApiService.signup(
-      name: name,
-      fatherName: father,
-      sapId: sap,
-      semester: sem,
-      email: email,
-      password: password,
-    );
-    setState(() => loading = false);
-
-    if (user != null && user.id.isNotEmpty) {
-      SharedPreferences prefs = await SharedPreferences.getInstance();
+    try {
+      final user = await ApiService.signup(name: name, fatherName: father, sapId: sap, semester: semester, email: email, password: password);
+      if (user == null || user.id.isEmpty) throw Exception('Signup failed');
+      final prefs = await SharedPreferences.getInstance();
       await prefs.setString('userId', user.id);
-
-      Fluttertoast.showToast(msg: "Signup successful");
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => HomeScreen()));
-    } else {
-      Fluttertoast.showToast(msg: "Signup failed (maybe email exists)");
+      await prefs.setString('name', name);
+      await prefs.setString('email', email);
+      await prefs.setString('fatherName', father);
+      await prefs.setString('sapId', sap);
+      await prefs.setString('semester', semester);
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const HomeScreen()), (route) => false);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
   @override
   void dispose() {
-    nameCtrl.dispose();
-    fatherCtrl.dispose();
-    sapCtrl.dispose();
-    semCtrl.dispose();
-    emailCtrl.dispose();
-    passCtrl.dispose();
+    nameCtrl.dispose(); fatherCtrl.dispose(); sapCtrl.dispose(); semCtrl.dispose(); emailCtrl.dispose(); passCtrl.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Study Time - Signup'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            TextField(controller: nameCtrl, decoration: InputDecoration(labelText: 'Name')),
-            SizedBox(height: 8),
-            TextField(controller: fatherCtrl, decoration: InputDecoration(labelText: 'Father Name')),
-            SizedBox(height: 8),
-            TextField(controller: sapCtrl, decoration: InputDecoration(labelText: 'SAP ID')),
-            SizedBox(height: 8),
-            TextField(controller: semCtrl, decoration: InputDecoration(labelText: 'Semester')),
-            SizedBox(height: 8),
-            TextField(controller: emailCtrl, decoration: InputDecoration(labelText: 'Email')),
-            SizedBox(height: 8),
-            TextField(controller: passCtrl, decoration: InputDecoration(labelText: 'Password'), obscureText: true),
-            SizedBox(height: 16),
-            loading
-                ? CircularProgressIndicator()
-                : ElevatedButton(onPressed: _signup, child: Text('Signup')),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Study Time - Signup')),
+    body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(children: [
+      TextField(controller: nameCtrl, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Name')),
+      TextField(controller: fatherCtrl, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Father Name')),
+      TextField(controller: sapCtrl, decoration: const InputDecoration(labelText: 'SAP ID')),
+      TextField(controller: semCtrl, decoration: const InputDecoration(labelText: 'Semester')),
+      TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email')),
+      TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Password (minimum 6 characters)')),
+      const SizedBox(height: 20),
+      SizedBox(width: double.infinity, child: ElevatedButton(onPressed: loading ? null : signup, child: loading ? const CircularProgressIndicator() : const Text('Create Account'))),
+    ])),
+  );
 }

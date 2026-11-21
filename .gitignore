@@ -49,3 +49,5 @@ flutter_build_log.txt
 node_modules/
 dist/
 .env
+.vercel
+.env*

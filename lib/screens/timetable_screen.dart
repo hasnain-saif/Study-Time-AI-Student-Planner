@@ -1,246 +1,81 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/timetable_model.dart';
+import '../services/api_service.dart';
 
 class TimetableScreen extends StatefulWidget {
-  const TimetableScreen({Key? key}) : super(key: key);
-
+  final String? studentId;
+  const TimetableScreen({super.key, this.studentId});
   @override
   State<TimetableScreen> createState() => _TimetableScreenState();
 }
 
 class _TimetableScreenState extends State<TimetableScreen> {
-  final List<TimetableModel> timetable = [
-    TimetableModel(
-      id: '1',
-      subject: 'Mathematics',
-      day: 'Monday',
-      startTime: '10:00 AM',
-      endTime: '11:00 AM',
-    ),
-    TimetableModel(
-      id: '2',
-      subject: 'Computer Science',
-      day: 'Tuesday',
-      startTime: '01:00 PM',
-      endTime: '02:00 PM',
-    ),
-    TimetableModel(
-      id: '3',
-      subject: 'Database Systems',
-      day: 'Wednesday',
-      startTime: '11:00 AM',
-      endTime: '12:00 PM',
-    ),
-  ];
-
-  void showAddOrUpdateDialog({TimetableModel? existing}) {
-    final subjectController = TextEditingController(
-      text: existing?.subject ?? '',
-    );
-    final dayController = TextEditingController(text: existing?.day ?? '');
-    final startController = TextEditingController(
-      text: existing?.startTime ?? '',
-    );
-    final endController = TextEditingController(text: existing?.endTime ?? '');
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(existing == null ? 'Add Timetable Entry' : 'Update Entry'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: subjectController,
-                decoration: const InputDecoration(labelText: 'Subject'),
-              ),
-              TextField(
-                controller: dayController,
-                decoration: const InputDecoration(labelText: 'Day'),
-              ),
-              TextField(
-                controller: startController,
-                decoration: const InputDecoration(labelText: 'Start Time'),
-              ),
-              TextField(
-                controller: endController,
-                decoration: const InputDecoration(labelText: 'End Time'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final subject = subjectController.text.trim();
-              final day = dayController.text.trim();
-              final start = startController.text.trim();
-              final end = endController.text.trim();
-
-              if (subject.isEmpty ||
-                  day.isEmpty ||
-                  start.isEmpty ||
-                  end.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please fill in all fields.')),
-                );
-                return;
-              }
-
-              setState(() {
-                if (existing == null) {
-                  timetable.add(
-                    TimetableModel(
-                      id: DateTime.now().millisecondsSinceEpoch.toString(),
-                      subject: subject,
-                      day: day,
-                      startTime: start,
-                      endTime: end,
-                    ),
-                  );
-                } else {
-                  final index = timetable.indexWhere(
-                    (entry) => entry.id == existing.id,
-                  );
-
-                  if (index != -1) {
-                    timetable[index] = TimetableModel(
-                      id: existing.id,
-                      subject: subject,
-                      day: day,
-                      startTime: start,
-                      endTime: end,
-                    );
-                  }
-                }
-              });
-
-              Navigator.pop(dialogContext);
-
-              subjectController.dispose();
-              dayController.dispose();
-              startController.dispose();
-              endController.dispose();
-            },
-            child: Text(existing == null ? 'Add' : 'Update'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void deleteEntry(TimetableModel entry) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Entry'),
-        content: Text('Delete ${entry.subject} from the timetable?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              setState(() {
-                timetable.removeWhere((item) => item.id == entry.id);
-              });
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget timetableCard(TimetableModel entry) {
-    return Card(
-      elevation: 2,
-      color: Colors.white,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(12),
-        leading: CircleAvatar(
-          backgroundColor: Colors.blue.shade50,
-          child: Icon(Icons.schedule, color: Colors.blue.shade900),
-        ),
-        title: Text(
-          entry.subject,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text('${entry.day}\n${entry.startTime} - ${entry.endTime}'),
-        ),
-        isThreeLine: true,
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            if (value == 'edit') {
-              showAddOrUpdateDialog(existing: entry);
-            } else if (value == 'delete') {
-              deleteEntry(entry);
-            }
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: 'edit', child: Text('Edit')),
-            PopupMenuItem(value: 'delete', child: Text('Delete')),
-          ],
-        ),
-      ),
-    );
-  }
+  List<TimetableModel> timetable = [];
+  bool loading = true;
+  String studentId = '';
+  static const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF3F6FC),
-      appBar: AppBar(
-        title: const Text('My Timetable'),
-        backgroundColor: Colors.blue.shade900,
-        foregroundColor: Colors.white,
-      ),
-      body: timetable.isEmpty
-          ? const Center(
-              child: Text(
-                'No timetable entries yet.\nTap + to add a class.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 17),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  'Your Weekly Classes',
-                  style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.blue.shade900,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Manage your subjects and study schedule.',
-                  style: TextStyle(color: Colors.black54),
-                ),
-                const SizedBox(height: 18),
-                ...timetable.map(timetableCard),
-              ],
-            ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAddOrUpdateDialog(),
-        backgroundColor: Colors.blue.shade900,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Add Class'),
-      ),
-    );
+  void initState() { super.initState(); loadTimetable(); }
+
+  Future<void> loadTimetable() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      studentId = widget.studentId ?? prefs.getString('userId') ?? '';
+      if (studentId.isEmpty) throw Exception('Please log in again');
+      timetable = await ApiService.getTimetable(studentId);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+    if (mounted) setState(() => loading = false);
   }
+
+  Future<void> showAddOrUpdateDialog({TimetableModel? existing}) async {
+    final subject = TextEditingController(text: existing?.subject ?? '');
+    final day = TextEditingController(text: existing?.day ?? 'Monday');
+    final start = TextEditingController(text: existing?.startTime ?? '09:00 AM');
+    final end = TextEditingController(text: existing?.endTime ?? '10:00 AM');
+    final formKey = GlobalKey<FormState>();
+    final saved = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: Text(existing == null ? 'Add Class' : 'Update Class'),
+      content: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(controller: subject, decoration: const InputDecoration(labelText: 'Subject'), validator: (v) => v == null || v.trim().isEmpty ? 'Enter subject' : null),
+        DropdownButtonFormField<String>(value: days.contains(day.text) ? day.text : 'Monday', decoration: const InputDecoration(labelText: 'Day'), items: days.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(), onChanged: (v) => day.text = v ?? 'Monday'),
+        TextFormField(controller: start, decoration: const InputDecoration(labelText: 'Start time (e.g. 09:00 AM)'), validator: (v) => v == null || v.trim().isEmpty ? 'Enter start time' : null),
+        TextFormField(controller: end, decoration: const InputDecoration(labelText: 'End time (e.g. 10:00 AM)'), validator: (v) => v == null || v.trim().isEmpty ? 'Enter end time' : null),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')), ElevatedButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: Text(existing == null ? 'Add' : 'Save'))],
+    ));
+    if (saved == true) {
+      final entry = TimetableModel(id: existing?.id ?? '', subject: subject.text.trim(), day: day.text, startTime: start.text.trim(), endTime: end.text.trim());
+      try {
+        if (existing == null) { await ApiService.addTimetable(entry, studentId); }
+        else { await ApiService.updateTimetable(entry, studentId); }
+        await loadTimetable();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(existing == null ? 'Class added' : 'Class updated')));
+      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')))); }
+    }
+    subject.dispose(); day.dispose(); start.dispose(); end.dispose();
+  }
+
+  Future<void> deleteEntry(TimetableModel entry) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Delete Class'), content: Text('Delete ${entry.subject}?'), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete'))]));
+    if (confirmed != true) return;
+    try { await ApiService.deleteTimetable(entry.id); await loadTimetable(); }
+    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')))); }
+  }
+
+  Widget timetableCard(TimetableModel entry) => Card(color: Colors.white, elevation: 2, margin: const EdgeInsets.only(bottom: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), child: ListTile(
+    contentPadding: const EdgeInsets.all(12), leading: CircleAvatar(backgroundColor: Colors.blue.shade50, child: Icon(Icons.schedule, color: Colors.blue.shade900)),
+    title: Text(entry.subject, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Padding(padding: const EdgeInsets.only(top: 6), child: Text('${entry.day}\n${entry.startTime} - ${entry.endTime}')), isThreeLine: true,
+    trailing: PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') showAddOrUpdateDialog(existing: entry); if (v == 'delete') deleteEntry(entry); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit')), PopupMenuItem(value: 'delete', child: Text('Delete'))]),
+  ));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF3F6FC), appBar: AppBar(title: const Text('My Timetable'), backgroundColor: Colors.blue.shade900, foregroundColor: Colors.white, actions: [IconButton(onPressed: () { setState(() => loading = true); loadTimetable(); }, icon: const Icon(Icons.refresh))]),
+    body: loading ? const Center(child: CircularProgressIndicator()) : timetable.isEmpty ? const Center(child: Text('No timetable entries yet.\nTap + to add a class.', textAlign: TextAlign.center, style: TextStyle(fontSize: 17))) : RefreshIndicator(onRefresh: loadTimetable, child: ListView(padding: const EdgeInsets.all(16), children: [Text('Your Weekly Classes', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold, color: Colors.blue.shade900)), const SizedBox(height: 6), const Text('Manage your subjects and study schedule.', style: TextStyle(color: Colors.black54)), const SizedBox(height: 18), ...timetable.map(timetableCard)])),
+    floatingActionButton: FloatingActionButton.extended(onPressed: studentId.isEmpty ? null : () => showAddOrUpdateDialog(), backgroundColor: Colors.blue.shade900, foregroundColor: Colors.white, icon: const Icon(Icons.add), label: const Text('Add Class')),
+  );
 }

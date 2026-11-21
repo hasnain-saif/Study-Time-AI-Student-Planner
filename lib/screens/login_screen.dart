@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/api_service.dart';
 import 'signup_screen.dart';
 import 'home_screen.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -12,10 +13,10 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController emailController = TextEditingController();
-
   final TextEditingController passwordController = TextEditingController();
 
   bool isLoading = false;
+  bool obscurePassword = true;
 
   Future<void> login() async {
     final email = emailController.text.trim();
@@ -28,47 +29,37 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    setState(() {
-      isLoading = true;
-    });
+    setState(() => isLoading = true);
 
-    if (email == 'student@example.com' && password == 'Study123') {
-      try {
-        final prefs = await SharedPreferences.getInstance();
+    try {
+      final user = await ApiService.login(email: email, password: password);
 
-        await prefs.setString('email', email);
-        await prefs.setString('semester', '7th Semester');
-        await prefs.setString('sapId', '57029');
+      if (user == null || user.id.isEmpty) {
+        throw Exception('Login could not be completed');
+      }
 
-        if (!mounted) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('userId', user.id);
+      await prefs.setString('name', user.name);
+      await prefs.setString('email', user.email);
+      await prefs.setString('fatherName', user.fatherName);
+      await prefs.setString('sapId', user.sapId);
+      await prefs.setString('semester', user.semester);
 
-        setState(() {
-          isLoading = false;
-        });
+      if (!mounted) return;
 
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
-      } catch (e) {
-        if (!mounted) return;
-
-        setState(() {
-          isLoading = false;
-        });
-
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
+      );
+    } catch (e) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to complete demo login')),
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
         );
       }
-    } else {
-      setState(() {
-        isLoading = false;
-      });
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Invalid credentials')));
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
@@ -98,29 +89,34 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
               const SizedBox(height: 40),
-
               TextField(
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'Email',
                   border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.email),
                 ),
               ),
-
               const SizedBox(height: 16),
-
               TextField(
                 controller: passwordController,
-                obscureText: true,
-                decoration: const InputDecoration(
+                obscureText: obscurePassword,
+                decoration: InputDecoration(
                   labelText: 'Password',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.lock),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscurePassword ? Icons.visibility : Icons.visibility_off,
+                    ),
+                    onPressed: () {
+                      setState(() => obscurePassword = !obscurePassword);
+                    },
+                  ),
                 ),
               ),
-
               const SizedBox(height: 24),
-
               ElevatedButton(
                 onPressed: isLoading ? null : login,
                 style: ElevatedButton.styleFrom(
@@ -132,18 +128,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text('Login', style: TextStyle(fontSize: 18)),
               ),
-
               const SizedBox(height: 16),
-
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Text("Don't have an account? "),
-                  GestureDetector(
-                    onTap: () {
+                  TextButton(
+                    onPressed: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => SignupScreen()),
+                        MaterialPageRoute(builder: (_) => const SignupScreen()),
                       );
                     },
                     child: Text(
