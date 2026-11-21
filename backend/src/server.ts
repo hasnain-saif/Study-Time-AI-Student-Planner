@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -43,6 +42,14 @@ app.post("/signup", async (req, res) => {
   try {
     const { full_name, email, password } = req.body;
 
+    const father_name =
+      req.body.father_name ?? req.body.fatherName ?? null;
+
+    const sap_id =
+      req.body.sap_id ?? req.body.sapId ?? null;
+
+    const semester = req.body.semester ?? null;
+
     if (!full_name || !email || !password) {
       return res.status(400).json({
         message: "Name, email and password are required"
@@ -69,8 +76,17 @@ app.post("/signup", async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const [result]: any = await pool.execute(
-      "INSERT INTO students (full_name, email, password_hash) VALUES (?, ?, ?)",
-      [full_name, email, hashedPassword]
+      `INSERT INTO students
+       (full_name, father_name, sap_id, semester, email, password_hash)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        full_name,
+        father_name,
+        sap_id,
+        semester,
+        email,
+        hashedPassword
+      ]
     );
 
     res.status(201).json({
@@ -78,6 +94,9 @@ app.post("/signup", async (req, res) => {
       student: {
         id: result.insertId,
         full_name,
+        father_name,
+        sap_id,
+        semester,
         email
       }
     });
@@ -103,7 +122,9 @@ app.post("/login", async (req, res) => {
     }
 
     const [rows]: any = await pool.execute(
-      "SELECT id, full_name, email, password_hash FROM students WHERE email = ?",
+      `SELECT id, full_name, father_name, sap_id,
+              semester, email, password_hash
+       FROM students WHERE email = ?`,
       [email]
     );
 
@@ -131,6 +152,9 @@ app.post("/login", async (req, res) => {
       student: {
         id: student.id,
         full_name: student.full_name,
+        father_name: student.father_name,
+        sap_id: student.sap_id,
+        semester: student.semester,
         email: student.email
       }
     });
@@ -224,6 +248,7 @@ app.get("/tasks/:studentId", async (req, res) => {
     });
   }
 });
+
 // UPDATE STUDY TASK STATUS API
 app.put("/tasks/:id/status", async (req, res) => {
   try {
@@ -269,6 +294,7 @@ app.put("/tasks/:id/status", async (req, res) => {
     });
   }
 });
+
 // DELETE STUDY TASK API
 app.delete("/tasks/:id", async (req, res) => {
   try {
@@ -334,7 +360,6 @@ app.post("/subjects", async (req, res) => {
     });
   }
 });
-
 
 // GET STUDENT SUBJECTS API
 app.get("/subjects/:studentId", async (req, res) => {
@@ -425,7 +450,6 @@ app.post("/timetable", async (req, res) => {
   }
 });
 
-
 // GET STUDENT TIMETABLE API
 app.get("/timetable/:studentId", async (req, res) => {
   try {
@@ -458,7 +482,7 @@ app.get("/timetable/:studentId", async (req, res) => {
   }
 });
 
- // UPDATE TIMETABLE API
+// UPDATE TIMETABLE API
 app.put("/timetable/:id", async (req, res) => {
   try {
     const timetableId = Number(req.params.id);
@@ -527,7 +551,7 @@ app.put("/timetable/:id", async (req, res) => {
   }
 });
 
- // DELETE TIMETABLE API
+// DELETE TIMETABLE API
 app.delete("/timetable/:id", async (req, res) => {
   try {
     const timetableId = Number(req.params.id);
@@ -559,6 +583,314 @@ app.delete("/timetable/:id", async (req, res) => {
 
     res.status(500).json({
       message: "Failed to delete timetable"
+    });
+  }
+});
+
+// GET STUDENT PROFILE API
+app.get("/profile/:studentId", async (req, res) => {
+  try {
+    const studentId = Number(req.params.studentId);
+
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      return res.status(400).json({
+        message: "Invalid student ID"
+      });
+    }
+
+    const [rows]: any = await pool.execute(
+      `SELECT id, full_name, father_name, sap_id,
+              semester, email
+       FROM students WHERE id = ?`,
+      [studentId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        message: "Student not found"
+      });
+    }
+
+    res.json({
+      message: "Profile fetched successfully",
+      student: rows[0]
+    });
+
+  } catch (error) {
+    console.error("Get profile error:", error);
+
+    res.status(500).json({
+      message: "Failed to fetch profile"
+    });
+  }
+});
+
+// UPDATE STUDENT PROFILE API
+app.put("/profile/:studentId", async (req, res) => {
+  try {
+    const studentId = Number(req.params.studentId);
+
+    const full_name =
+      req.body.full_name ?? req.body.fullName;
+
+    const father_name =
+      req.body.father_name ?? req.body.fatherName ?? null;
+
+    const sap_id =
+      req.body.sap_id ?? req.body.sapId ?? null;
+
+    const semester = req.body.semester ?? null;
+
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      return res.status(400).json({
+        message: "Invalid student ID"
+      });
+    }
+
+    if (!full_name || String(full_name).trim().length === 0) {
+      return res.status(400).json({
+        message: "Full name is required"
+      });
+    }
+
+    const [result]: any = await pool.execute(
+      `UPDATE students
+       SET full_name = ?, father_name = ?,
+           sap_id = ?, semester = ?
+       WHERE id = ?`,
+      [
+        String(full_name).trim(),
+        father_name,
+        sap_id,
+        semester,
+        studentId
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      const [check]: any = await pool.execute(
+        "SELECT id FROM students WHERE id = ?",
+        [studentId]
+      );
+
+      if (check.length === 0) {
+        return res.status(404).json({
+          message: "Student not found"
+        });
+      }
+    }
+
+    const [rows]: any = await pool.execute(
+      `SELECT id, full_name, father_name, sap_id,
+              semester, email
+       FROM students WHERE id = ?`,
+      [studentId]
+    );
+
+    res.json({
+      message: "Profile updated successfully",
+      student: rows[0]
+    });
+
+  } catch (error) {
+    console.error("Update profile error:", error);
+
+    res.status(500).json({
+      message: "Failed to update profile"
+    });
+  }
+});
+// GET SAVED AI STUDY PLAN API
+app.get("/ai-study-plan/:studentId", async (req, res) => {
+  try {
+    const studentId = Number(req.params.studentId);
+
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      return res.status(400).json({
+        message: "Invalid student ID"
+      });
+    }
+
+    const [rows]: any = await pool.execute(
+      `SELECT selected_subjects, daily_minutes,
+              plan_json, completed_items, updated_at
+       FROM ai_study_plans
+       WHERE student_id = ?`,
+      [studentId]
+    );
+
+    res.json({
+      message: "AI study plan fetched successfully",
+      studyPlan: rows.length > 0 ? rows[0] : null
+    });
+
+  } catch (error) {
+    console.error("Get AI study plan error:", error);
+
+    res.status(500).json({
+      message: "Failed to fetch AI study plan"
+    });
+  }
+});
+
+// SAVE AI STUDY PLAN API
+app.put("/ai-study-plan/:studentId", async (req, res) => {
+  try {
+    const studentId = Number(req.params.studentId);
+
+    const selected_subjects =
+      req.body.selected_subjects ??
+      req.body.selectedSubjects ??
+      [];
+
+    const daily_minutes = Number(
+      req.body.daily_minutes ??
+      req.body.dailyMinutes ??
+      120
+    );
+
+    const plan_json =
+      req.body.plan_json ??
+      req.body.plan ??
+      [];
+
+    const completed_items =
+      req.body.completed_items ??
+      req.body.completedItems ??
+      [];
+
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      return res.status(400).json({
+        message: "Invalid student ID"
+      });
+    }
+
+    if (
+      !Array.isArray(selected_subjects) ||
+      !Array.isArray(completed_items)
+    ) {
+      return res.status(400).json({
+        message: "Subjects and completed items must be arrays"
+      });
+    }
+
+    if (
+      !Number.isInteger(daily_minutes) ||
+      daily_minutes < 1 ||
+      daily_minutes > 1440
+    ) {
+      return res.status(400).json({
+        message: "Daily study minutes must be between 1 and 1440"
+      });
+    }
+
+    const [studentRows]: any = await pool.execute(
+      "SELECT id FROM students WHERE id = ?",
+      [studentId]
+    );
+
+    if (studentRows.length === 0) {
+      return res.status(404).json({
+        message: "Student not found"
+      });
+    }
+
+    await pool.execute(
+      `INSERT INTO ai_study_plans
+       (student_id, selected_subjects, daily_minutes,
+        plan_json, completed_items)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         selected_subjects = VALUES(selected_subjects),
+         daily_minutes = VALUES(daily_minutes),
+         plan_json = VALUES(plan_json),
+         completed_items = VALUES(completed_items),
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        studentId,
+        JSON.stringify(selected_subjects),
+        daily_minutes,
+        JSON.stringify(plan_json),
+        JSON.stringify(completed_items)
+      ]
+    );
+
+    res.json({
+      message: "AI study plan saved successfully"
+    });
+
+  } catch (error) {
+    console.error("Save AI study plan error:", error);
+
+    res.status(500).json({
+      message: "Failed to save AI study plan"
+    });
+  }
+});
+
+// UPDATE STUDENT PASSWORD API
+app.put("/update-password/:studentId", async (req, res) => {
+  try {
+    const studentId = Number(req.params.studentId);
+    const { oldPassword, newPassword } = req.body;
+
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      return res.status(400).json({
+        message: "Invalid student ID"
+      });
+    }
+
+    if (
+      !oldPassword ||
+      !newPassword ||
+      String(newPassword).length < 6
+    ) {
+      return res.status(400).json({
+        message: "Current password and a new password of at least 6 characters are required"
+      });
+    }
+
+    const [rows]: any = await pool.execute(
+      "SELECT password_hash FROM students WHERE id = ?",
+      [studentId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        message: "Student not found"
+      });
+    }
+
+    const matches = await bcrypt.compare(
+      String(oldPassword),
+      rows[0].password_hash
+    );
+
+    if (!matches) {
+      return res.status(401).json({
+        message: "Current password is incorrect"
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(
+      String(newPassword),
+      10
+    );
+
+    await pool.execute(
+      "UPDATE students SET password_hash = ? WHERE id = ?",
+      [passwordHash, studentId]
+    );
+
+    res.json({
+      message: "Password updated successfully"
+    });
+
+  } catch (error) {
+    console.error("Update password error:", error);
+
+    res.status(500).json({
+      message: "Failed to update password"
     });
   }
 });
