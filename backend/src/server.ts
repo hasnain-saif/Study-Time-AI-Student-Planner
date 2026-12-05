@@ -1,8 +1,10 @@
+import jwt from "jsonwebtoken";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import pool from "./config/database";
+import adminRoutes from "./admin.routes";
 
 
 dotenv.config();
@@ -1091,7 +1093,188 @@ app.put("/update-password/:studentId", async (req, res) => {
 
 // Start server
 const PORT = Number(process.env.PORT || 3000);
+// Admin Login API
+app.post("/admin/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
 
+    if (!email || !password) {
+      return res.status(400).json({
+        message: "Email and password are required"
+      });
+    }
+
+    const adminEmail = process.env.ADMIN_EMAIL;
+    const adminPasswordHash = process.env.ADMIN_PASSWORD_HASH;
+    const jwtSecret = process.env.JWT_SECRET;
+
+    if (!adminEmail || !adminPasswordHash || !jwtSecret) {
+      return res.status(500).json({
+        message: "Admin configuration is missing"
+      });
+    }
+
+    if (email !== adminEmail) {
+      return res.status(401).json({
+        message: "Invalid email or password"
+      });
+    }
+
+    const passwordMatch = await bcrypt.compare(
+      password,
+      adminPasswordHash
+    );
+
+    if (!passwordMatch) {
+      return res.status(401).json({
+        message: "Invalid email or password"
+      });
+    }
+
+    const token = jwt.sign(
+      {
+        email: adminEmail,
+        role: "admin"
+      },
+      jwtSecret,
+      {
+        expiresIn: "8h"
+      }
+    );
+
+    res.json({
+      message: "Admin login successful",
+      token
+    });
+
+  } catch (error) {
+    console.error("Admin login error:", error);
+
+    res.status(500).json({
+      message: "Admin login failed"
+    });
+  }
+});
+
+// Admin Authentication Middleware
+function verifyAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  try {
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.startsWith("Bearer ")
+      ? authHeader.substring(7)
+      : null;
+
+    const jwtSecret = process.env.JWT_SECRET;
+
+    if (!token || !jwtSecret) {
+      return res.status(401).json({
+        message: "Unauthorized: Admin login required"
+      });
+    }
+
+    const decoded = jwt.verify(token, jwtSecret);
+
+    if (typeof decoded === "string" || decoded.role !== "admin") {
+      return res.status(403).json({
+        message: "Access denied"
+      });
+    }
+
+    next();
+  } catch {
+    return res.status(401).json({
+      message: "Invalid or expired admin token"
+    });
+  }
+}
+
+
+// Admin Dashboard Statistics
+app.get("/admin/dashboard", verifyAdmin, async (req, res) => {
+  try {
+    const [
+      studentRows,
+      taskRows,
+      subjectRows,
+      aiPlanRows
+    ]: any = await Promise.all([
+      pool.query("SELECT COUNT(*) AS total FROM students"),
+      pool.query("SELECT COUNT(*) AS total FROM study_tasks"),
+      pool.query("SELECT COUNT(*) AS total FROM subjects"),
+      pool.query("SELECT COUNT(*) AS total FROM ai_study_plans")
+    ]);
+
+    res.json({
+      totalStudents: Number(studentRows[0][0].total),
+      totalTasks: Number(taskRows[0][0].total),
+      totalSubjects: Number(subjectRows[0][0].total),
+      totalAIPlans: Number(aiPlanRows[0][0].total)
+    });
+
+  } catch (error) {
+    console.error("Admin dashboard error:", error);
+
+    res.status(500).json({
+      message: "Unable to load dashboard statistics"
+    });
+  }
+});
+
+
+// Admin Students List
+app.get("/admin/students", verifyAdmin, async (req, res) => {
+  try {
+    const [students]: any = await pool.query(`
+      SELECT id, full_name, email, sap_id, semester, created_at
+      FROM students
+      ORDER BY created_at DESC
+    `);
+
+    res.json({
+      students
+    });
+  } catch (error) {
+    console.error("Admin students error:", error);
+
+    res.status(500).json({
+      message: "Unable to fetch students"
+    });
+  }
+});
+
+// Admin: Get All Student Tasks
+app.get("/admin/tasks", verifyAdmin, async (req, res) => {
+  try {
+    const [tasks]: any = await pool.query(`
+      SELECT
+        t.id,
+        t.student_id,
+        s.full_name AS student_name,
+        t.title,
+        t.description,
+        t.due_date,
+        t.duration_minutes,
+        t.priority,
+        t.status,
+        sub.subject_name,
+        t.created_at
+      FROM study_tasks t
+      LEFT JOIN students s ON t.student_id = s.id
+      LEFT JOIN subjects sub ON t.subject_id = sub.id
+      ORDER BY t.created_at DESC
+    `);
+
+    res.json({ tasks });
+
+  } catch (error) {
+    console.error("Admin tasks error:", error);
+
+    res.status(500).json({
+      message: "Unable to load student tasks"
+    });
+  }
+});
+app.use("/admin", adminRoutes);
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Study Time API running on port ${PORT}`);
 });
