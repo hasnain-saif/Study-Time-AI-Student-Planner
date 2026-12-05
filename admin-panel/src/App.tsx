@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 
-const API_BASE = "http://localhost:3000";
+const API_BASE = "https://study-time-ai-student-planner-theta.vercel.app";
 
 type Student = {
   id: number;
