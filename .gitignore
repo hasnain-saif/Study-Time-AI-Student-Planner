@@ -51,3 +51,5 @@ dist/
 .env
 .vercel
 .env*
+android/key.properties
+android/upload-keystore.jks
