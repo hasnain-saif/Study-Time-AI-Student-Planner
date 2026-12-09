@@ -378,6 +378,7 @@ app.post("/subjects", async (req, res) => {
 });
 
 // GET STUDENT SUBJECTS API
+
 app.get("/subjects/:studentId", async (req, res) => {
   try {
     const studentId = Number(req.params.studentId);
@@ -406,6 +407,113 @@ app.get("/subjects/:studentId", async (req, res) => {
     res.status(500).json({
       message: "Failed to fetch subjects"
     });
+  }
+});
+
+// UPDATE STUDENT SUBJECT API
+app.put("/subjects/:subjectId", async (req, res) => {
+  try {
+    const subjectId = Number(req.params.subjectId);
+    const studentId = Number(req.body.student_id);
+    const subjectName = String(req.body.subject_name || "").trim();
+    const color = req.body.color || "blue";
+
+    if (
+      !Number.isInteger(subjectId) || subjectId <= 0 ||
+      !Number.isInteger(studentId) || studentId <= 0 ||
+      !subjectName
+    ) {
+      return res.status(400).json({
+        message: "Valid subject, student ID and subject name are required"
+      });
+    }
+
+    const [result]: any = await pool.execute(
+      `UPDATE subjects
+       SET subject_name = ?, color = ?
+       WHERE id = ? AND student_id = ?`,
+      [subjectName, color, subjectId, studentId]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Subject not found for this student"
+      });
+    }
+
+    res.json({ message: "Subject updated successfully!" });
+  } catch (error) {
+    console.error("Update student subject error:", error);
+    res.status(500).json({ message: "Failed to update subject" });
+  }
+});
+
+// DELETE STUDENT SUBJECT API
+app.delete("/subjects/:subjectId", async (req, res) => {
+  let connection: any;
+
+  try {
+    const subjectId = Number(req.params.subjectId);
+    const studentId = Number(req.body.student_id);
+
+    if (
+      !Number.isInteger(subjectId) || subjectId <= 0 ||
+      !Number.isInteger(studentId) || studentId <= 0
+    ) {
+      return res.status(400).json({
+        message: "Valid subject ID and student ID are required"
+      });
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [subjects]: any = await connection.execute(
+      `SELECT id FROM subjects
+       WHERE id = ? AND student_id = ?
+       FOR UPDATE`,
+      [subjectId, studentId]
+    );
+
+    if (subjects.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        message: "Subject not found for this student"
+      });
+    }
+
+    // Preserve existing tasks.
+    await connection.execute(
+      `UPDATE study_tasks
+       SET subject_id = NULL
+       WHERE subject_id = ? AND student_id = ?`,
+      [subjectId, studentId]
+    );
+
+    // Preserve existing timetable entries.
+    await connection.execute(
+      `UPDATE timetable
+       SET subject_id = NULL
+       WHERE subject_id = ? AND student_id = ?`,
+      [subjectId, studentId]
+    );
+
+    await connection.execute(
+      `DELETE FROM subjects
+       WHERE id = ? AND student_id = ?`,
+      [subjectId, studentId]
+    );
+
+    await connection.commit();
+
+    res.json({ message: "Subject deleted successfully!" });
+  } catch (error) {
+    if (connection) await connection.rollback();
+
+    console.error("Delete student subject error:", error);
+    res.status(500).json({ message: "Failed to delete subject" });
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -843,6 +951,7 @@ app.put("/ai-study-plan/:studentId", async (req, res) => {
     });
   }
 });
+
 // GENERATE AI STUDY PLAN API
 app.post("/ai-study-plan/generate/:studentId", async (req, res) => {
   try {
@@ -868,7 +977,18 @@ app.post("/ai-study-plan/generate/:studentId", async (req, res) => {
         message: "Valid subjects and daily study minutes are required"
       });
     }
-console.log("Gemini key available inside API route:", Boolean(process.env.GEMINI_API_KEY));
+
+    if (
+      !selectedSubjects.every(
+        (subject: any) =>
+          typeof subject === "string" && subject.trim().length > 0
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid selected subjects"
+      });
+    }
+
     if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
         message: "Gemini API key is not configured"
@@ -884,6 +1004,40 @@ console.log("Gemini key available inside API route:", Boolean(process.env.GEMINI
       return res.status(404).json({
         message: "Student not found"
       });
+    }
+
+    // Fetch only this student's saved courses.
+    const [subjectRows]: any = await pool.execute(
+      `SELECT subject_name
+       FROM subjects
+       WHERE student_id = ?`,
+      [studentId]
+    );
+
+    const ownedSubjects = new Map<string, string>(
+      subjectRows.map((subject: any) => [
+        String(subject.subject_name).trim().toLowerCase(),
+        String(subject.subject_name).trim()
+      ])
+    );
+
+    // Verify every selected course belongs to this student.
+    const selectedSubjectNames: string[] = [];
+
+    for (const subject of selectedSubjects as string[]) {
+      const verifiedSubject = ownedSubjects.get(
+        subject.trim().toLowerCase()
+      );
+
+      if (!verifiedSubject) {
+        return res.status(400).json({
+          message: `Course "${subject}" was not found in your courses`
+        });
+      }
+
+      if (!selectedSubjectNames.includes(verifiedSubject)) {
+        selectedSubjectNames.push(verifiedSubject);
+      }
     }
 
     const [tasks]: any = await pool.execute(
@@ -914,7 +1068,7 @@ You are an intelligent student study planner.
 Create a realistic personalized study plan using the student's actual data.
 
 Selected subjects:
-${JSON.stringify(selectedSubjects)}
+${JSON.stringify(selectedSubjectNames)}
 
 Daily available study time in minutes:
 ${dailyMinutes}
@@ -932,7 +1086,8 @@ Instructions:
 4. Divide daily study time realistically.
 5. Include breaks.
 6. Do not invent assignments or subjects.
-7. Return JSON only, using this structure:
+7. Only use the selected subjects provided above.
+8. Return JSON only, using this structure:
 
 {
   "plan": [
@@ -949,40 +1104,43 @@ Instructions:
 
 Ensure total daily study time does not exceed the student's available minutes.
 `;
-let result: any = null;
 
-for (let attempt = 0; attempt < 3; attempt++) {
-  try {
-    result = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json"
+    let result: any = null;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        result = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json"
+          }
+        });
+
+        break;
+      } catch (error: any) {
+        if (
+          error?.status !== 503 &&
+          error?.status !== 429
+        ) {
+          throw error;
+        }
+
+        if (attempt === 2) {
+          throw error;
+        }
+
+        const delay = 2000 * Math.pow(2, attempt);
+
+        console.log(
+          `Gemini retrying in ${delay / 1000} seconds...`
+        );
+
+        await new Promise(resolve => setTimeout(resolve, delay));
       }
-    });
-
-    break;
-  } catch (error: any) {
-    if (
-      error?.status !== 503 &&
-      error?.status !== 429
-    ) {
-      throw error;
     }
 
-    if (attempt === 2) {
-      throw error;
-    }
-
-    const delay = 2000 * Math.pow(2, attempt);
-
-    console.log(`Gemini retrying in ${delay / 1000} seconds...`);
-
-    await new Promise(resolve => setTimeout(resolve, delay));
-  }
-}
-
-    const generatedText = result.text;
+    const generatedText = result?.text;
 
     if (!generatedText) {
       throw new Error("Gemini returned an empty response");
@@ -1003,7 +1161,7 @@ for (let attempt = 0; attempt < 3; attempt++) {
          updated_at = CURRENT_TIMESTAMP`,
       [
         studentId,
-        JSON.stringify(selectedSubjects),
+        JSON.stringify(selectedSubjectNames),
         dailyMinutes,
         JSON.stringify(generatedPlan),
         JSON.stringify([])
@@ -1023,6 +1181,7 @@ for (let attempt = 0; attempt < 3; attempt++) {
     });
   }
 });
+
 
 // UPDATE STUDENT PASSWORD API
 app.put("/update-password/:studentId", async (req, res) => {
@@ -1275,6 +1434,11 @@ app.get("/admin/tasks", verifyAdmin, async (req, res) => {
   }
 });
 app.use("/admin", adminRoutes);
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Study Time API running on port ${PORT}`);
-});
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Study Time API running on port ${PORT}`);
+  });
+}
+
+export default app;
