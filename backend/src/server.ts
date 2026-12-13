@@ -6,7 +6,6 @@ import bcrypt from "bcryptjs";
 import pool from "./config/database";
 import adminRoutes from "./admin.routes";
 
-
 dotenv.config();
 let genAI: any = null;
 
